@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Social Graph Demo - Interactive Social Network</title>
+    <script src="https://unpkg.com/cytoscape@3.28.1/dist/cytoscape.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        #cy {
+            width: 100%;
+            height: 500px;
+            border: 2px solid #cbd5e1;
+            border-radius: 8px;
+            background: #f8fafc;
+        }
+        .panel {
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        .btn {
+            transition: all 0.2s;
+        }
+        .btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.15);
+        }
+        .section-title {
+            border-bottom: 2px solid #3b82f6;
+            padding-bottom: 4px;
+        }
+        .tab-active {
+            border-bottom: 2px solid #3b82f6;
+            color: #3b82f6;
+        }
+        .algo-result {
+            font-family: 'Courier New', monospace;
+            background: #1e293b;
+            color: #e2e8f0;
+            border-radius: 8px;
+            padding: 16px;
+            white-space: pre;
+            overflow-x: auto;
+        }
+        input:focus, select:focus {
+            outline: none;
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+        }
+        .user-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 4px 10px;
+            border-radius: 16px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+        .pending-indicator {
+            background: #fef3c7;
+            border: 1px solid #fbbf24;
+        }
+        .friend-indicator {
+            background: #dbeafe;
+            border: 1px solid #3b82f6;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen">
+    <div class="container mx-auto px-4 py-6 max-w-7xl">
+        <!-- Header -->
+        <header class="mb-6">
+            <h1 class="text-3xl font-bold text-slate-800">🕸️ Social Graph Demo</h1>
+            <p class="text-slate-600">Interactive social network visualization for learning graph data structures</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Left Panel: Controls -->
+            <div class="space-y-4">
+                <!-- Current User Selection -->
+                <div class="panel p-4">
+                    <h3 class="section-title text-lg font-semibold text-slate-700 mb-3">👤 Current User</h3>
+                    <select id="currentUser" class="w-full p-2 border rounded-lg">
+                        <option value="">Select a user...</option>
+                    </select>
+                    <p id="currentUserInfo" class="text-sm text-slate-500 mt-2"></p>
+                </div>
+
+                <!-- Add User -->
+                <div class="panel p-4">
+                    <h3 class="section-title text-lg font-semibold text-slate-700 mb-3">➕ Add User</h3>
+                    <input type="text" id="newUsername" placeholder="Username" 
+                           class="w-full p-2 border rounded-lg mb-2">
+                    <input type="text" id="newBio" placeholder="Bio (optional)" 
+                           class="w-full p-2 border rounded-lg mb-2">
+                    <button onclick="addUser()" class="btn w-full bg-blue-500 text-white py-2 rounded-lg">
+                        Add User
+                    </button>
+                </div>
+
+                <!-- Friend Requests -->
+                <div class="panel p-4">
+                    <h3 class="section-title text-lg font-semibold text-slate-700 mb-3">📨 Friend Requests</h3>
+                    
+                    <!-- Pending Requests -->
+                    <div id="pendingRequests" class="mb-4">
+                        <p class="text-sm text-slate-500 mb-2">Pending for you:</p>
+                        <div id="pendingList" class="space-y-2"></div>
+                    </div>
+                    
+                    <!-- Send Request -->
+                    <div class="border-t pt-3">
+                        <p class="text-sm text-slate-500 mb-2">Send request to:</p>
+                        <select id="sendRequestTo" class="w-full p-2 border rounded-lg mb-2">
+                            <option value="">Select user...</option>
+                        </select>
+                        <button onclick="sendFriendRequest()" class="btn w-full bg-indigo-500 text-white py-2 rounded-lg">
+                            Send Friend Request
+                        </button>
+                    </div>
+                </div>
+
+                <!-- My Friends -->
+                <div class="panel p-4">
+                    <h3 class="section-title text-lg font-semibold text-slate-700 mb-3">👥 My Friends</h3>
+                    <div id="friendsList" class="space-y-2 max-h-48 overflow-y-auto"></div>
+                </div>
+            </div>
+
+            <!-- Center: Graph Visualization -->
+            <div class="lg:col-span-2 space-y-4">
+                <div class="panel p-4">
+                    <div class="flex justify-between items-center mb-3">
+                        <h3 class="section-title text-lg font-semibold text-slate-700">📊 Network Graph</h3>
+                        <div class="flex gap-2">
+                            <button onclick="refreshGraph()" class="btn text-sm bg-slate-200 px-3 py-1 rounded">
+                                🔄 Refresh
+                            </button>
+                            <button onclick="resetLayout()" class="btn text-sm bg-slate-200 px-3 py-1 rounded">
+                                📐 Reset Layout
+                            </button>
+                        </div>
+                    </div>
+                    <div id="cy"></div>
+                    <div class="mt-3 flex gap-4 text-sm">
+                        <span class="flex items-center gap-1">
+                            <span class="w-4 h-0.5 bg-blue-500 inline-block"></span> Friend
+                        </span>
+                        <span class="flex items-center gap-1">
+                            <span class="w-4 h-0.5 bg-red-500 border-dashed" style="border-top: 2px dashed red;"></span> Pending Request
+                        </span>
+                        <span class="flex items-center gap-1">
+                            <span class="w-4 h-3 bg-orange-400 rounded-full inline-block"></span> Selected User
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Algorithms -->
+                <div class="panel p-4">
+                    <div class="flex gap-4 border-b mb-4">
+                        <button onclick="showAlgoTab('bfs')" id="tab-bfs" class="pb-2 px-2 font-medium text-slate-600 tab-active">
+                            🔍 BFS Friend Suggestions
+                        </button>
+                        <button onclick="showAlgoTab('shortest')" id="tab-shortest" class="pb-2 px-2 font-medium text-slate-600">
+                            🛤️ Shortest Path
+                        </button>
+                        <button onclick="showAlgoTab('centrality')" id="tab-centrality" class="pb-2 px-2 font-medium text-slate-600">
+                            📈 Degree Centrality
+                        </button>
+                        <button onclick="showAlgoTab('stats')" id="tab-stats" class="pb-2 px-2 font-medium text-slate-600">
+                            📉 Statistics
+                        </button>
+                    </div>
+
+                    <!-- BFS Tab -->
+                    <div id="algo-bfs">
+                        <p class="text-sm text-slate-600 mb-3">
+                            Find users at distance 2 (friends of friends) who could be suggested.
+                        </p>
+                        <button onclick="runBFS()" class="btn bg-blue-500 text-white px-4 py-2 rounded">
+                            Run BFS Suggestions
+                        </button>
+                        <div id="bfsResult" class="algo-result mt-4 hidden"></div>
+                    </div>
+
+                    <!-- Shortest Path Tab -->
+                    <div id="algo-shortest" class="hidden">
+                        <p class="text-sm text-slate-600 mb-3">
+                            Find the minimum number of hops between two users.
+                        </p>
+                        <div class="flex gap-2 mb-3">
+                            <select id="spFrom" class="flex-1 p-2 border rounded-lg">
+                                <option value="">From user...</option>
+                            </select>
+                            <span class="self-center">→</span>
+                            <select id="spTo" class="flex-1 p-2 border rounded-lg">
+                                <option value="">To user...</option>
+                            </select>
+                        </div>
+                        <button onclick="runShortestPath()" class="btn bg-blue-500 text-white px-4 py-2 rounded">
+                            Find Path
+                        </button>
+                        <div id="shortestResult" class="algo-result mt-4 hidden"></div>
+                    </div>
+
+                    <!-- Centrality Tab -->
+                    <div id="algo-centrality" class="hidden">
+                        <p class="text-sm text-slate-600 mb-3">
+                            Rank users by their number of connections (degree centrality).
+                        </p>
+                        <button onclick="runCentrality()" class="btn bg-blue-500 text-white px-4 py-2 rounded">
+                            Calculate Centrality
+                        </button>
+                        <div id="centralityResult" class="algo-result mt-4 hidden"></div>
+                    </div>
+
+                    <!-- Statistics Tab -->
+                    <div id="algo-stats" class="hidden">
+                        <p class="text-sm text-slate-600 mb-3">
+                            Network-wide statistics and metrics.
+                        </p>
+                        <button onclick="runStats()" class="btn bg-blue-500 text-white px-4 py-2 rounded">
+                            Get Statistics
+                        </button>
+                        <div id="statsResult" class="algo-result mt-4 hidden"></div>
+                    </div>
+                </div>
+
+                <!-- All Users Table -->
+                <div class="panel p-4">
+                    <h3 class="section-title text-lg font-semibold text-slate-700 mb-3">📋 All Users</h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm">
+                            <thead>
+                                <tr class="bg-slate-50">
+                                    <th class="text-left p-2">ID</th>
+                                    <th class="text-left p-2">Username</th>
+                                    <th class="text-left p-2">Bio</th>
+                                    <th class="text-center p-2">Friends</th>
+                                    <th class="text-center p-2">Pending</th>
+                                </tr>
+                            </thead>
+                            <tbody id="usersTable"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <footer class="mt-8 text-center text-sm text-slate-500">
+            <p>Built with Java HttpServer + Cytoscape.js | BFS, Shortest Path, Degree Centrality</p>
+        </footer>
+    </div>
+
+    <script>
+        // State
+        let graphData = { users: [], friendships: [], pendingRequests: [] };
+        let currentUserId = localStorage.getItem('currentUserId') ? parseInt(localStorage.getItem('currentUserId')) : null;
+        let cy;
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            initCytoscape();
+            loadGraph();
+            setInterval(loadGraph, 2000); // Poll every 2 seconds
+        });
+
+        // Initialize Cytoscape
+        function initCytoscape() {
+            cy = cytoscape({
+                container: document.getElementById('cy'),
+                elements: [],
+                style: [
+                    {
+                        selector: 'node',
+                        style: {
+                            'label': 'data(label)',
+                            'text-valign': 'bottom',
+                            'text-margin-y': 8,
+                            'background-color': '#64748b',
+                            'border-width': 3,
+                            'border-color': '#475569',
+                            'width': 40,
+                            'height': 40,
+                            'font-size': 12,
+                            'font-weight': 'bold'
+                        }
+                    },
+                    {
+                        selector: 'node:selected',
+                        style: {
+                            'background-color': '#f97316',
+                            'border-color': '#ea580c',
+                            'border-width': 4
+                        }
+                    },
+                    {
+                        selector: 'node.current-user',
+                        style: {
+                            'background-color': '#f97316',
+                            'border-color': '#ea580c'
+                        }
+                    },
+                    {
+                        selector: 'edge.friendship',
+                        style: {
+                            'width': 3,
+                            'line-color': '#3b82f6',
+                            'curve-style': 'haystack'
+                        }
+                    },
+                    {
+                        selector: 'edge.pending',
+                        style: {
+                            'width': 2,
+                            'line-color': '#ef4444',
+                            'line-style': 'dashed',
+                            'target-arrow-shape': 'triangle',
+                            'target-arrow-color': '#ef4444',
+                            'curve-style': 'haystack'
+                        }
+                    },
+                    {
+                        selector: 'label',
+                        style: {
+                            'color': '#334155',
+                            'font-size': 11,
+                            'font-weight': '500'
+                        }
+                    }
+                ],
+                layout: {
+                    name: 'circle',
+                    padding: 50
+                },
+                wheelSensitivity: 0.3
+            });
+        }
+
+        // Load graph data from server
+        async function loadGraph() {
+            try {
+                const res = await fetch('/api/graph');
+                graphData = await res.json();
+                updateUI();
+                renderGraph();
+            } catch (e) {
+                console.error('Failed to load graph:', e);
+            }
+        }
+
+        // Update all UI elements
+        function updateUI() {
+            updateUserSelectors();
+            updateCurrentUserInfo();
+            updateFriendsList();
+            updatePendingRequests();
+            updateUsersTable();
+        }
+
+        // Update user dropdowns
+        function updateUserSelectors() {
+            const selectors = ['currentUser', 'sendRequestTo', 'spFrom', 'spTo'];
+            selectors.forEach(id => {
+                const sel = document.getElementById(id);
+                const oldVal = sel.value;
+                sel.innerHTML = id === 'currentUser' ? '<option value="">Select a user...</option>' : '<option value="">Select user...</option>';
+                
+                graphData.users.forEach(u => {
+                    const opt = document.createElement('option');
+                    opt.value = u.id;
+                    opt.textContent = `${u.username} (${u.friendCount} friends)`;
+                    sel.appendChild(opt);
+                });
+                
+                if (oldVal && Array.from(sel.options).some(o => o.value === oldVal)) {
+                    sel.value = oldVal;
+                }
+            });
+
+            // Set default current user if none selected
+            if (!currentUserId && graphData.users.length > 0) {
+                currentUserId = graphData.users[0].id;
+                document.getElementById('currentUser').value = currentUserId;
+            }
+        }
+
+        // Update current user info panel
+        function updateCurrentUserInfo() {
+            const info = document.getElementById('currentUserInfo');
+            if (!currentUserId) {
+                info.textContent = 'No user selected';
+                return;
+            }
+            
+            const user = graphData.users.find(u => u.id === currentUserId);
+            if (user) {
+                info.textContent = `ID: ${user.id} | Friends: ${user.friendCount} | Pending: ${user.pendingCount}`;
+            }
+        }
+
+        // Update friends list
+        function updateFriendsList() {
+            const container = document.getElementById('friendsList');
+            if (!currentUserId) {
+                container.innerHTML = '<p class="text-sm text-slate-400">Select a user to see friends</p>';
+                return;
+            }
+
+            // Find friends of current user
+            const friends = graphData.friendships
+                .filter(e => e.from === currentUserId || e.to === currentUserId)
+                .map(e => {
+                    const friendId = e.from === currentUserId ? e.to : e.from;
+                    return graphData.users.find(u => u.id === friendId);
+                })
+                .filter(Boolean);
+
+            if (friends.length === 0) {
+                container.innerHTML = '<p class="text-sm text-slate-400">No friends yet</p>';
+                return;
+            }
+
+            container.innerHTML = friends.map(f => `
+                <div class="user-badge friend-indicator">
+                    <span class="font-medium">${f.username}</span>
+                    <span class="text-slate-500 ml-1">(${f.friendCount})</span>
+                </div>
+            `).join('');
+        }
+
+        // Update pending requests
+        function updatePendingRequests() {
+            const container = document.getElementById('pendingList');
+            if (!currentUserId) {
+                container.innerHTML = '<p class="text-sm text-slate-400">Select a user</p>';
+                return;
+            }
+
+            const pending = graphData.pendingRequests
+                .filter(p => p.to === currentUserId)
+                .map(p => {
+                    const sender = graphData.users.find(u => u.id === p.from);
+                    return { sender, request: p };
+                })
+                .filter(Boolean);
+
+            if (pending.length === 0) {
+                container.innerHTML = '<p class="text-sm text-slate-400">No pending requests</p>';
+                return;
+            }
+
+            container.innerHTML = pending.map(({ sender, request }) => `
+                <div class="flex items-center justify-between bg-amber-50 p-2 rounded border border-amber-200">
+                    <div>
+                        <span class="font-medium">${sender.username}</span>
+                        <span class="text-xs text-slate-500 ml-1">wants to connect</span>
+                    </div>
+                    <div class="flex gap-1">
+                        <button onclick="acceptRequest(${request.from})" 
+                                class="text-xs bg-green-500 text-white px-2 py-1 rounded hover:bg-green-600">
+                            Accept
+                        </button>
+                        <button onclick="declineRequest(${request.from})" 
+                                class="text-xs bg-red-500 text-white px-2 py-1 rounded hover:bg-red-600">
+                            Decline
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Update users table
+        function updateUsersTable() {
+            const tbody = document.getElementById('usersTable');
+            tbody.innerHTML = graphData.users.map(u => `
+                <tr class="border-b hover:bg-slate-50 ${u.id === currentUserId ? 'bg-orange-50' : ''}">
+                    <td class="p-2">${u.id}</td>
+                    <td class="p-2 font-medium">${u.username} ${u.id === currentUserId ? '←' : ''}</td>
+                    <td class="p-2 text-slate-600">${u.bio || '-'}</td>
+                    <td class="p-2 text-center">${u.friendCount}</td>
+                    <td class="p-2 text-center">${u.pendingCount}</td>
+                </tr>
+            `).join('');
+        }
+
+        // Render graph with Cytoscape
+        function renderGraph() {
+            if (!cy) return;
+
+            // Save current positions before updating
+            const savedPositions = {};
+            cy.nodes().forEach(node => {
+                savedPositions[node.id()] = {
+                    x: node.position().x,
+                    y: node.position().y
+                };
+            });
+
+            const elements = [];
+
+            // Add nodes
+            graphData.users.forEach(u => {
+                elements.push({
+                    data: { id: String(u.id), label: u.username },
+                    classes: u.id === currentUserId ? 'current-user' : ''
+                });
+            });
+
+            // Add friendship edges
+            graphData.friendships.forEach(e => {
+                elements.push({
+                    data: { 
+                        id: `e-${e.from}-${e.to}`,
+                        source: String(e.from),
+                        target: String(e.to)
+                    },
+                    classes: 'friendship'
+                });
+            });
+
+            // Add pending request edges (dashed red)
+            graphData.pendingRequests.forEach(p => {
+                elements.push({
+                    data: {
+                        id: `p-${p.from}-${p.to}`,
+                        source: String(p.from),
+                        target: String(p.to)
+                    },
+                    classes: 'pending'
+                });
+            });
+
+            // Update elements
+            cy.elements().remove();
+            cy.add(elements);
+
+            // Restore positions and run layout (no animation)
+            cy.nodes().forEach(node => {
+                if (savedPositions[node.id()]) {
+                    node.position(savedPositions[node.id()]);
+                }
+            });
+
+            cy.layout({
+                name: 'circle',
+                padding: 50,
+                animate: false,
+                ready: function() {
+                    // Layout is complete
+                }
+            }).run();
+        }
+
+        // Reset layout
+        function resetLayout() {
+            if (!cy) return;
+            cy.layout({
+                name: 'circle',
+                padding: 50,
+                animate: false
+            }).run();
+        }
+
+        // Refresh graph
+        function refreshGraph() {
+            loadGraph();
+        }
+
+        // Current user selection
+        document.getElementById('currentUser').addEventListener('change', (e) => {
+            currentUserId = parseInt(e.target.value) || null;
+            if (currentUserId) {
+                localStorage.setItem('currentUserId', currentUserId);
+            } else {
+                localStorage.removeItem('currentUserId');
+            }
+            updateUI();
+            renderGraph();
+        });
+
+        // Add user
+        async function addUser() {
+            const username = document.getElementById('newUsername').value.trim();
+            const bio = document.getElementById('newBio').value.trim();
+
+            if (!username) {
+                alert('Username is required');
+                return;
+            }
+
+            try {
+                const res = await fetch('/api/users', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, bio })
+                });
+
+                if (!res.ok) {
+                    const err = await res.json();
+                    alert(err.error || 'Failed to add user');
+                    return;
+                }
+
+                document.getElementById('newUsername').value = '';
+                document.getElementById('newBio').value = '';
+                await loadGraph();
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+
+        // Send friend request
+        async function sendFriendRequest() {
+            const recipientId = parseInt(document.getElementById('sendRequestTo').value);
+            if (!recipientId || !currentUserId) {
+                alert('Select both current user and recipient');
+                return;
+            }
+
+            try {
+                const res = await fetch('/api/friend-request', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ senderId: currentUserId, recipientId })
+                });
+
+                if (!res.ok) {
+                    const err = await res.json();
+                    alert(err.error || 'Failed to send request');
+                    return;
+                }
+
+                document.getElementById('sendRequestTo').value = '';
+                await loadGraph();
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+
+        // Accept request
+        async function acceptRequest(senderId) {
+            try {
+                const res = await fetch('/api/accept', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ recipientId: currentUserId, senderId })
+                });
+
+                if (!res.ok) {
+                    const err = await res.json();
+                    alert(err.error || 'Failed to accept request');
+                    return;
+                }
+
+                await loadGraph();
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+
+        // Decline request
+        async function declineRequest(senderId) {
+            try {
+                const res = await fetch('/api/decline', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ recipientId: currentUserId, senderId })
+                });
+
+                if (!res.ok) {
+                    const err = await res.json();
+                    alert(err.error || 'Failed to decline request');
+                    return;
+                }
+
+                await loadGraph();
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+
+        // Show algorithm tab
+        function showAlgoTab(tab) {
+            ['bfs', 'shortest', 'centrality', 'stats'].forEach(t => {
+                document.getElementById(`algo-${t}`).classList.add('hidden');
+                document.getElementById(`tab-${t}`).classList.remove('tab-active');
+            });
+            document.getElementById(`algo-${tab}`).classList.remove('hidden');
+            document.getElementById(`tab-${tab}`).classList.add('tab-active');
+        }
+
+        // Run BFS
+        async function runBFS() {
+            if (!currentUserId) {
+                alert('Select a current user first');
+                return;
+            }
+
+            try {
+                const res = await fetch(`/api/algorithms/bfs?userId=${currentUserId}`);
+                const suggestions = await res.json();
+
+                const result = document.getElementById('bfsResult');
+                if (suggestions.length === 0) {
+                    result.textContent = '╔══════════════════════════════════════════╗\n║  No friend suggestions available       ║\n╚══════════════════════════════════════════╝';
+                } else {
+                    let text = '╔══════════════════════════════════════════════════╗\n';
+                    text += '║  BFS FRIEND SUGGESTIONS (Distance 2)         ║\n';
+                    text += '╠══════════════════════════════════════════════════╣\n';
+                    suggestions.forEach((s, i) => {
+                        text += `║  ${i + 1}. ${s.username.padEnd(20)} (${s.mutualFriends} mutual)    ║\n`;
+                    });
+                    text += '╚══════════════════════════════════════════════════╝';
+                    result.textContent = text;
+                }
+                result.classList.remove('hidden');
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+
+        // Run Shortest Path
+        async function runShortestPath() {
+            const fromId = parseInt(document.getElementById('spFrom').value);
+            const toId = parseInt(document.getElementById('spTo').value);
+
+            if (!fromId || !toId) {
+                alert('Select both users');
+                return;
+            }
+
+            try {
+                const res = await fetch(`/api/algorithms/shortest-path?from=${fromId}&to=${toId}`);
+                const data = await res.json();
+
+                const result = document.getElementById('shortestResult');
+                let text = '╔══════════════════════════════════════════════════╗\n';
+                text += '║  SHORTEST PATH (BFS)                          ║\n';
+                text += '╠══════════════════════════════════════════════════╣\n';
+                
+                if (data.path.length === 0) {
+                    text += '║  NO PATH EXISTS                               ║\n';
+                } else {
+                    text += `║  Degrees of Separation: ${String(data.degrees).padEnd(20)}║\n`;
+                    text += '╠══════════════════════════════════════════════════╣\n';
+                    text += '║  PATH: ' + data.path.join(' → ').padEnd(32) + '║\n';
+                }
+                text += '╚══════════════════════════════════════════════════╝';
+                result.textContent = text;
+                result.classList.remove('hidden');
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+
+        // Run Centrality
+        async function runCentrality() {
+            try {
+                const res = await fetch('/api/algorithms/centrality');
+                const rankings = await res.json();
+
+                const result = document.getElementById('centralityResult');
+                let text = '╔══════════════════════════════════════════════════╗\n';
+                text += '║  DEGREE CENTRALITY RANKINGS                   ║\n';
+                text += '╠══════════════════════════════════════════════════╣\n';
+                text += '║  RANK  USERNAME          DEGREE   CENTRALITY  ║\n';
+                text += '╠══════════════════════════════════════════════════╣\n';
+                rankings.forEach((r, i) => {
+                    const name = r.username.padEnd(16);
+                    const deg = String(r.degree).padStart(2);
+                    const cent = r.centrality.toFixed(2);
+                    text += `║  ${(i + 1).toString().padStart(2)}.   ${name}  ${deg}      ${cent}        ║\n`;
+                });
+                text += '╚══════════════════════════════════════════════════╝';
+                result.textContent = text;
+                result.classList.remove('hidden');
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+
+        // Run Statistics
+        async function runStats() {
+            try {
+                const res = await fetch('/api/algorithms/stats');
+                const stats = await res.json();
+
+                const result = document.getElementById('statsResult');
+                let text = '╔══════════════════════════════════════════════════╗\n';
+                text += '║     NETWORK STATISTICS                         ║\n';
+                text += '╠══════════════════════════════════════════════════╣\n';
+                text += `║  Total Users:        ${String(stats.totalUsers).padEnd(19)}║\n`;
+                text += `║  Total Friendships:  ${String(stats.totalFriendships).padEnd(19)}║\n`;
+                text += `║  Pending Requests:   ${String(stats.pendingRequests).padEnd(19)}║\n`;
+                text += `║  Average Degree:     ${stats.avgDegree.toFixed(2).padEnd(19)}║\n`;
+                text += `║  Degree Range:      ${stats.minDegree} - ${String(stats.maxDegree).padEnd(13)}║\n`;
+                text += `║  Network Connected:  ${(stats.isConnected ? 'Yes' : 'No').padEnd(19)}║\n`;
+                text += '╚══════════════════════════════════════════════════╝';
+                result.textContent = text;
+                result.classList.remove('hidden');
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+    </script>
+</body>
+</html>
